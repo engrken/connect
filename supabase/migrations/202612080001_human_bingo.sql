@@ -10,6 +10,8 @@ create table if not exists public.rooms (
   host_session_token_hash text,
   max_winners integer not null default 3 check (max_winners between 1 and 25),
   started_at timestamptz,
+  paused_at timestamptz,
+  paused_total_seconds integer not null default 0,
   ended_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -235,18 +237,41 @@ returns void
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $
+as $fn$
+declare
+  v_player record;
+  v_grid jsonb;
 begin
   perform 1 from public.rooms where id = p_room_id for update;
   if not found then raise exception 'ROOM_NOT_FOUND' using errcode = 'P0002'; end if;
+
   update public.rooms
-  set status = 'LOBBY', started_at = null, ended_at = null
+  set status = 'LOBBY', started_at = null, paused_at = null,
+      paused_total_seconds = 0, ended_at = null
   where id = p_room_id;
-  update public.player_cards set completed_squares = jsonb_build_object('12', jsonb_build_object('free', true))
-  where player_id in (select id from public.players where room_id = p_room_id);
+
+  for v_player in select id from public.players where room_id = p_room_id loop
+    select jsonb_agg(prompt_row.prompt) into v_grid
+    from (
+      select jsonb_build_object('id', id, 'text', text) as prompt
+      from public.prompts
+      where room_id is null or room_id = p_room_id
+      order by random()
+      limit 24
+    ) prompt_row;
+    if coalesce(jsonb_array_length(v_grid), 0) < 24 then
+      raise exception 'NOT_ENOUGH_PROMPTS' using errcode = '55000';
+    end if;
+    v_grid := jsonb_insert(v_grid, '{12}', '{"free":true,"text":"FREE"}'::jsonb);
+    update public.player_cards
+    set grid = v_grid,
+        completed_squares = jsonb_build_object('12', jsonb_build_object('free', true))
+    where player_id = v_player.id;
+  end loop;
+
   delete from public.winners where room_id = p_room_id;
 end;
-$;
+$fn$;
 
 alter table public.rooms enable row level security;
 alter table public.players enable row level security;
