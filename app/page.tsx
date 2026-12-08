@@ -1,40 +1,14 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { hasBingo } from "@/lib/bingo";
 
-type Player = { id: string; name: string; card: string[]; marks: number[]; claimAt?: number };
+type Player = { id: string; name: string; card: string[]; marks: number[]; claimAt?: number; role?: "host" | "player" };
 type Room = { code: string; title: string; hostId: string; status: "waiting" | "playing" | "finished"; players: Player[]; winnerId?: string };
 type Screen = "home" | "create" | "join" | "host" | "player";
+type SavedSession = { code: string; playerId: string; name: string; role: "host" | "player" };
 
-const ROOM_KEY = "gatherplay-room-v1";
-const PLAYER_KEY = "gatherplay-player-v1";
-const PROMPTS = [
-  "Has visited 5 or more provinces","Can speak more than one language","Plays a musical instrument","Loves spicy food",
-  "Has a pet at home","Can whistle a tune","Has the same birth month as you","Prefers tea over coffee",
-  "Has joined a fun run","Can name 5 superhero movies","Has learned a new hobby this year","Enjoys singing karaoke",
-  "Has a memorable travel story","Can cook a dish from scratch","Has met someone famous","Loves board games",
-  "Can do a card trick","Has watched a series twice","Is an early riser","Has a hidden talent","Has planted a tree",
-  "Can recommend a great book","Has won a raffle or contest","Knows a dance move","Has gone camping",
-  "Can solve a Rubik's Cube","Has a nickname with a story","Enjoys public speaking","Has been on a boat this year",
-  "Can draw a cartoon","Has learned something from YouTube","Prefers mountains to the beach","Has a collection",
-  "Can name all 7 days in reverse","Has helped organize an event","Has a favorite comfort food"
-];
-const LINES = [
-  [0,1,2,3,4],[5,6,7,8,9],[10,11,12,13,14],[15,16,17,18,19],[20,21,22,23,24],
-  [0,5,10,15,20],[1,6,11,16,21],[2,7,12,17,22],[3,8,13,18,23],[4,9,14,19,24],
-  [0,6,12,18,24],[4,8,12,16,20]
-];
-const shuffle = <T,>(items: T[]) => {
-  const a = [...items];
-  for (let i=a.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
-  return a;
-};
-const newCard = () => { const p=shuffle(PROMPTS).slice(0,24); return [...p.slice(0,12),"FREE SPACE",...p.slice(12)]; };
-const newId = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now())+Math.random();
-const newCode = () => { const chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; return Array.from({length:6},()=>chars[Math.floor(Math.random()*chars.length)]).join(""); };
-const bingo = (marks:number[]) => { const set=new Set(marks); return LINES.some(line=>line.every(n=>set.has(n))); };
-const readRoom = (): Room | null => { try { const s=localStorage.getItem(ROOM_KEY); return s?JSON.parse(s) as Room:null; } catch { return null; } };
-const saveRoom = (r:Room) => { localStorage.setItem(ROOM_KEY,JSON.stringify(r)); window.dispatchEvent(new Event("gatherplay-update")); };
+const SESSION_KEY = "gatherplay-session-v2";
 
 export default function HomePage() {
   const [screen,setScreen]=useState<Screen>("home");
@@ -47,17 +21,49 @@ export default function HomePage() {
   const [joinName,setJoinName]=useState("");
   const [error,setError]=useState("");
   const [copied,setCopied]=useState(false);
+  const [serverReady,setServerReady]=useState(false);
 
   useEffect(()=>{
-    setRoom(readRoom());
-    try { const p=JSON.parse(sessionStorage.getItem(PLAYER_KEY)||"null"); if(p){setPlayerId(p.id);setPlayerName(p.name);} } catch {}
-    const refresh=()=>setRoom(readRoom());
-    window.addEventListener("storage",refresh);
-    window.addEventListener("gatherplay-update",refresh);
-    const bc="BroadcastChannel" in window?new BroadcastChannel("gatherplay"):null;
-    bc?.addEventListener("message",refresh);
-    return ()=>{window.removeEventListener("storage",refresh);window.removeEventListener("gatherplay-update",refresh);bc?.close();};
+    let cancelled=false;
+    const restore=async()=>{
+      try {
+        const saved=JSON.parse(sessionStorage.getItem(SESSION_KEY)||"null") as SavedSession|null;
+        if(!saved?.code||!saved.playerId||!saved.role)return;
+        const response=await fetch("/api/rooms/"+saved.code,{cache:"no-store"});
+        if(!response.ok){sessionStorage.removeItem(SESSION_KEY);return;}
+        const data=await response.json();
+        if(cancelled)return;
+        setRoom(data.room as Room);
+        setPlayerId(data.playerId as string);
+        setPlayerName(saved.name);
+        setScreen(saved.role==="host"?"host":"player");
+      } catch {}
+    };
+    void restore();
+    fetch("/api/health",{cache:"no-store"}).then(response=>setServerReady(response.ok)).catch(()=>setServerReady(false));
+    return ()=>{cancelled=true;};
   },[]);
+
+  useEffect(()=>{
+    if(!room?.code||(screen!=="host"&&screen!=="player"))return;
+    let stopped=false;
+    const refresh=async()=>{
+      try {
+        const response=await fetch("/api/rooms/"+room.code,{cache:"no-store"});
+        if(!response.ok){
+          if(!stopped&&(response.status===401||response.status===404)){
+            setError("Your room session is no longer available. Return home and join again with the room code.");
+          }
+          return;
+        }
+        const data=await response.json();
+        if(!stopped)setRoom(data.room as Room);
+      } catch {}
+    };
+    void refresh();
+    const timer=window.setInterval(()=>void refresh(),2500);
+    return ()=>{stopped=true;window.clearInterval(timer);};
+  },[room?.code,screen,playerId]);
 
   const me=room?.players.find(p=>p.id===playerId)||null;
   const winner=room?.players.find(p=>p.id===room.winnerId)||null;
