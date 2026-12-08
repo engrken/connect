@@ -23,7 +23,6 @@ create table if not exists public.players (
   session_token_hash text not null,
   created_at timestamptz not null default now(),
   unique (room_id, code_digit),
-  unique (room_id, lower(name)),
   unique (id, room_id)
 );
 
@@ -54,6 +53,7 @@ create table if not exists public.winners (
 );
 
 create index if not exists players_room_created_idx on public.players(room_id, created_at);
+create unique index if not exists players_unique_name_per_room on public.players(room_id, lower(name));
 create index if not exists prompts_room_idx on public.prompts(room_id);
 create index if not exists winners_room_order_idx on public.winners(room_id, validated_at);
 create unique index if not exists winners_one_live_claim_per_player
@@ -228,6 +228,26 @@ begin
 end;
 $$;
 
+
+-- Reset a room atomically while preserving the current player list and cards.
+create or replace function public.host_reset_room(p_room_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $
+begin
+  perform 1 from public.rooms where id = p_room_id for update;
+  if not found then raise exception 'ROOM_NOT_FOUND' using errcode = 'P0002'; end if;
+  update public.rooms
+  set status = 'LOBBY', started_at = null, ended_at = null
+  where id = p_room_id;
+  update public.player_cards set completed_squares = jsonb_build_object('12', jsonb_build_object('free', true))
+  where player_id in (select id from public.players where room_id = p_room_id);
+  delete from public.winners where room_id = p_room_id;
+end;
+$;
+
 alter table public.rooms enable row level security;
 alter table public.players enable row level security;
 alter table public.prompts enable row level security;
@@ -240,6 +260,8 @@ revoke all on public.rooms, public.players, public.prompts, public.player_cards,
 grant all on public.rooms, public.players, public.prompts, public.player_cards, public.winners to service_role;
 revoke all on function public.submit_square_mark(uuid, integer, char) from public, anon, authenticated;
 grant execute on function public.submit_square_mark(uuid, integer, char) to service_role;
+revoke all on function public.host_reset_room(uuid) from public, anon, authenticated;
+grant execute on function public.host_reset_room(uuid) to service_role;
 
 -- Add global, non-sensitive starter prompts (idempotent).
 insert into public.prompts(room_id, text)
