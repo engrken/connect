@@ -25,16 +25,16 @@ export async function PATCH(request: NextRequest, context: Context) {
     }
 
     const db = getDb();
-    const updated = await db\`
+    const updated = await db`
       UPDATE gp_players p
-      SET marks = \${normalizedMarks}::smallint[]
+      SET marks = ${normalizedMarks}::smallint[]
       FROM gp_rooms r
-      WHERE p.id = \${identity.id}
+      WHERE p.id = ${identity.id}
         AND p.room_id = r.id
-        AND r.code = \${code}
+        AND r.code = ${code}
         AND r.status = 'playing'
       RETURNING p.id
-    \`;
+    `;
     if (!updated[0]) return NextResponse.json({ error: 'The host has not started this game yet.' }, { status: 409 });
 
     const room = await getRoomState(code, identity.id);
