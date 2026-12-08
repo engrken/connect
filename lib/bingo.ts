@@ -1,65 +1,43 @@
-export const PROMPTS = [
-  "Has visited 5 or more provinces",
-  "Can speak more than one language",
-  "Plays a musical instrument",
-  "Loves spicy food",
-  "Has a pet at home",
-  "Can whistle a tune",
-  "Has the same birth month as you",
-  "Prefers tea over coffee",
-  "Has joined a fun run",
-  "Can name 5 superhero movies",
-  "Has learned a new hobby this year",
-  "Enjoys singing karaoke",
-  "Has a memorable travel story",
-  "Can cook a dish from scratch",
-  "Has met someone famous",
-  "Loves board games",
-  "Can do a card trick",
-  "Has watched a series twice",
-  "Is an early riser",
-  "Has a hidden talent",
-  "Has planted a tree",
-  "Can recommend a great book",
-  "Has won a raffle or contest",
-  "Knows a dance move",
-  "Has gone camping",
-  "Can solve a Rubik's Cube",
-  "Has a nickname with a story",
-  "Enjoys public speaking",
-  "Has been on a boat this year",
-  "Can draw a cartoon",
-  "Has learned something from YouTube",
-  "Prefers mountains to the beach",
-  "Has a collection",
-  "Can name all 7 days in reverse",
-  "Has helped organize an event",
-  "Has a favorite comfort food"
+export type WinType = 'row' | 'column' | 'diagonal';
+
+export const BINGO_LINES: Array<{ type: WinType; indices: number[] }> = [
+  ...Array.from({ length: 5 }, (_, row) => ({ type: 'row' as const, indices: Array.from({ length: 5 }, (_, col) => row * 5 + col) })),
+  ...Array.from({ length: 5 }, (_, col) => ({ type: 'column' as const, indices: Array.from({ length: 5 }, (_, row) => row * 5 + col) })),
+  { type: 'diagonal', indices: [0, 6, 12, 18, 24] },
+  { type: 'diagonal', indices: [4, 8, 12, 16, 20] }
+];
+
+export function getWinType(completedIndices: number[]): WinType | null {
+  const marked = new Set(completedIndices);
+  return BINGO_LINES.find((line) => line.indices.every((index) => marked.has(index)))?.type ?? null;
+}
+
+export function validateSquareMark(args: {
+  ownCode: string;
+  targetCode: string;
+  squareIndex: number;
+  completedSquares: Record<string, { target_code: string }>;
+}): { valid: true } | { valid: false; reason: string } {
+  const { ownCode, targetCode, squareIndex, completedSquares } = args;
+  if (!Number.isInteger(squareIndex) || squareIndex < 0 || squareIndex > 24 || squareIndex === 12) return { valid: false, reason: 'INVALID_SQUARE' };
+  if (!/^\d{4}$/.test(targetCode)) return { valid: false, reason: 'INVALID_TARGET_CODE' };
+  if (targetCode === ownCode) return { valid: false, reason: 'CANNOT_USE_OWN_CODE' };
+  if (completedSquares[String(squareIndex)]) return { valid: false, reason: 'SQUARE_ALREADY_COMPLETED' };
+  if (Object.values(completedSquares).some((square) => square.target_code === targetCode)) return { valid: false, reason: 'TARGET_CODE_ALREADY_USED' };
+  return { valid: true };
+}
+
+export const GLOBAL_PROMPT_SEEDS = [
+  'Has visited Boracay','Speaks three or more languages','Plays a musical instrument','Can cook a favorite dish from scratch',
+  'Has a pet at home','Has joined a fun run','Enjoys singing karaoke','Has travelled to another country',
+  'Can recommend a good book','Has tried scuba diving or snorkeling','Can solve a Rubik’s Cube','Has learned a new skill this year',
+  'Prefers mountains to the beach','Has planted a tree','Can draw a cartoon','Has watched the same movie more than three times',
+  'Enjoys board games','Has won a raffle or contest','Can whistle a tune','Has gone camping','Has attended a live concert',
+  'Knows a dance move','Has helped organize an event','Can name five superhero movies','Enjoys spicy food',
+  'Has a collection of something interesting','Can play chess','Has visited five or more provinces','Is an early riser',
+  'Prefers tea over coffee','Has baked bread or a cake','Has been on a boat this year','Has tried a food they could not pronounce',
+  'Has a hidden talent','Can name all seven days in reverse','Has volunteered for a community activity',
+  'Enjoys public speaking','Has taken a sunrise photo','Has a favorite comfort food','Can recommend a local tourist spot',
+  'Has attended a workshop this year','Has completed a puzzle with 500+ pieces','Can speak a local dialect','Has a memorable travel story',
+  'Has tried a new hobby recently'
 ] as const;
-
-export const BINGO_LINES = [
-  [0, 1, 2, 3, 4], [5, 6, 7, 8, 9], [10, 11, 12, 13, 14],
-  [15, 16, 17, 18, 19], [20, 21, 22, 23, 24],
-  [0, 5, 10, 15, 20], [1, 6, 11, 16, 21], [2, 7, 12, 17, 22],
-  [3, 8, 13, 18, 23], [4, 9, 14, 19, 24],
-  [0, 6, 12, 18, 24], [4, 8, 12, 16, 20]
-] as const;
-
-function shuffle<T>(items: readonly T[]): T[] {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-export function createBingoCard(): string[] {
-  const prompts = shuffle(PROMPTS).slice(0, 24);
-  return [...prompts.slice(0, 12), "FREE SPACE", ...prompts.slice(12)];
-}
-
-export function hasBingo(marks: readonly number[]): boolean {
-  const marked = new Set(marks);
-  return BINGO_LINES.some((line) => line.every((index) => marked.has(index)));
-}
