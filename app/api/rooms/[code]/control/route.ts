@@ -17,9 +17,13 @@ export async function POST(request: NextRequest, context: Context) {
     const db = getSupabaseAdmin();
 
     if (action === 'start') {
-      if (room.status !== 'LOBBY') return NextResponse.json({ error: 'The room must be in the lobby before starting.' }, { status: 409 });
-      const { error } = await db.from('rooms').update({ status: 'ACTIVE', started_at: new Date().toISOString() }).eq('id', room.id);
-      if (error) throw error;
+      const { error } = await db.rpc('host_start_room', { p_room_id: room.id });
+      if (error) {
+        const message = error.message ?? '';
+        if (message.includes('ROOM_NOT_IN_LOBBY')) return NextResponse.json({ error: 'The room must be in the lobby before starting.' }, { status: 409 });
+        if (message.includes('NOT_ENOUGH_PROMPTS')) return NextResponse.json({ error: 'At least 24 prompts are required before starting.' }, { status: 409 });
+        throw error;
+      }
     } else if (action === 'pause') {
       if (room.status !== 'ACTIVE') return NextResponse.json({ error: 'Only an active game can be paused.' }, { status: 409 });
       const { error } = await db.from('rooms').update({ status: 'PAUSED', paused_at: new Date().toISOString() }).eq('id', room.id);
@@ -36,19 +40,18 @@ export async function POST(request: NextRequest, context: Context) {
       if (error) throw error;
     } else if (action === 'approve' || action === 'reject') {
       const winnerId = typeof body.winnerId === 'string' ? body.winnerId : '';
-      const { data: winner, error: winnerError } = await db.from('winners')
-        .select('id,status').eq('id', winnerId).eq('room_id', room.id).maybeSingle();
-      if (winnerError) throw winnerError;
-      if (!winner || winner.status !== 'PENDING') return NextResponse.json({ error: 'That win claim is no longer pending.' }, { status: 409 });
-      if (action === 'approve') {
-        const { count, error: countError } = await db.from('winners').select('*', { count: 'exact', head: true })
-          .eq('room_id', room.id).eq('status','APPROVED');
-        if (countError) throw countError;
-        if ((count ?? 0) >= room.max_winners) return NextResponse.json({ error: 'The room has reached its winner limit.' }, { status: 409 });
+      const decision = action === 'approve' ? 'APPROVED' : 'REJECTED';
+      const { error } = await db.rpc('host_review_winner', {
+        p_room_id: room.id,
+        p_winner_id: winnerId,
+        p_decision: decision
+      });
+      if (error) {
+        const message = error.message ?? '';
+        if (message.includes('WINNER_NOT_PENDING')) return NextResponse.json({ error: 'That win claim is no longer pending.' }, { status: 409 });
+        if (message.includes('WINNER_LIMIT_REACHED')) return NextResponse.json({ error: 'The room has reached its winner limit.' }, { status: 409 });
+        throw error;
       }
-      const { error } = await db.from('winners').update({ status: action === 'approve' ? 'APPROVED' : 'REJECTED', reviewed_at: new Date().toISOString() })
-        .eq('id', winnerId).eq('status','PENDING');
-      if (error) throw error;
     } else if (action === 'remove_player') {
       const playerId = typeof body.playerId === 'string' ? body.playerId : '';
       const { error } = await db.from('players').delete().eq('id', playerId).eq('room_id', room.id);
