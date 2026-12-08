@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { NextRequest, NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { getDb } from '@/lib/db';
 
 export type RoomStatus = 'waiting' | 'playing' | 'finished';
@@ -119,7 +119,7 @@ export async function getRoomState(code: string, viewerPlayerId: string): Promis
       // A player only receives their own card. The host sees check-in and claim status, not other cards.
       card: String(player.id) === viewerPlayerId ? (player.card as string[]) : [],
       marks: (player.marks as number[]) ?? [12],
-      claimAt: player.claimed_at ? new Date(player.claimed_at as string | Date).getTime() : undefined
+      claimAt: player.claimed_at ? (player.claimed_at instanceof Date ? player.claimed_at.getTime() : new Date(String(player.claimed_at)).getTime()) : undefined
     }))
   };
 }
@@ -127,13 +127,14 @@ export async function getRoomState(code: string, viewerPlayerId: string): Promis
 export function apiError(error: unknown): NextResponse {
   const message = error instanceof Error ? error.message : '';
   if (message === 'DATABASE_URL_NOT_CONFIGURED') {
-    const { NextResponse } = require('next/server') as typeof import('next/server');
     return NextResponse.json(
       { error: 'The GatherPlay database is not connected yet. Please finish the Neon project setup.' },
       { status: 503 }
     );
   }
   console.error('[GatherPlay API]', error);
-  const { NextResponse } = require('next/server') as typeof import('next/server');
-  return NextResponse.json({ error: 'The room service encountered an error. Please try again.' }, { status: 500 });
+  return NextResponse.json(
+    { error: 'The room service encountered an error. Please try again.' },
+    { status: 500 }
+  );
 }
