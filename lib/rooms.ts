@@ -67,15 +67,15 @@ export async function authenticateRoomPlayer(
   if (!token) return null;
 
   const db = getDb();
-  const rows = await db\`
+  const rows = await db`
     SELECT p.id, p.name, p.role, p.room_id
     FROM gp_players p
     INNER JOIN gp_rooms r ON r.id = p.room_id
-    WHERE r.code = \${normalizedCode}
-      AND p.session_hash = \${hashSessionToken(token)}
+    WHERE r.code = ${normalizedCode}
+      AND p.session_hash = ${hashSessionToken(token)}
       AND r.expires_at > now()
     LIMIT 1
-  \`;
+  `;
 
   if (!rows[0]) return null;
   return {
@@ -89,21 +89,21 @@ export async function authenticateRoomPlayer(
 export async function getRoomState(code: string, viewerPlayerId: string): Promise<RoomState | null> {
   const normalizedCode = normalizeCode(code);
   const db = getDb();
-  const rooms = await db\`
+  const rooms = await db`
     SELECT id, code, title, status, winner_player_id
     FROM gp_rooms
-    WHERE code = \${normalizedCode} AND expires_at > now()
+    WHERE code = ${normalizedCode} AND expires_at > now()
     LIMIT 1
-  \`;
+  `;
   if (!rooms[0]) return null;
 
   const room = rooms[0];
-  const players = await db\`
+  const players = await db`
     SELECT id, name, role, card, marks, claimed_at
     FROM gp_players
-    WHERE room_id = \${room.id}
+    WHERE room_id = ${room.id}
     ORDER BY joined_at ASC
-  \`;
+  `;
 
   const host = players.find((player) => player.role === 'host');
   return {
