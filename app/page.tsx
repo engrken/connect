@@ -68,45 +68,84 @@ export default function HomePage() {
   const me=room?.players.find(p=>p.id===playerId)||null;
   const winner=room?.players.find(p=>p.id===room.winnerId)||null;
   const marked=me?me.marks.filter(n=>n!==12).length:0;
-  const myBingo=me?bingo(me.marks):false;
+  const myBingo=me?hasBingo(me.marks):false;
 
-  function commit(next:Room) {
-    saveRoom(next); setRoom(next);
-    if("BroadcastChannel" in window){const bc=new BroadcastChannel("gatherplay");bc.postMessage("refresh");bc.close();}
+  function rememberSession(code:string,id:string,name:string,role:"host"|"player") {
+    const saved:SavedSession={code,playerId:id,name,role};
+    sessionStorage.setItem(SESSION_KEY,JSON.stringify(saved));
   }
-  function create(e:FormEvent) {
+
+  async function create(e:FormEvent) {
     e.preventDefault();setError("");
-    const name=hostName.trim(); if(!name)return setError("Enter your name to host the game.");
-    const id=newId();
-    const next:Room={code:newCode(),title:eventTitle.trim()||"Human Bingo",hostId:id,status:"waiting",players:[{id,name,card:newCard(),marks:[12]}]};
-    commit(next);sessionStorage.setItem(PLAYER_KEY,JSON.stringify({id,name}));setPlayerId(id);setPlayerName(name);setScreen("host");
+    const name=hostName.trim();
+    if(!name)return setError("Enter your name to host the game.");
+    try {
+      const response=await fetch("/api/rooms",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hostName:name,eventTitle:eventTitle.trim()||"Human Bingo"})});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)return setError(data.error||"Could not create the room. Please try again.");
+      const next=data.room as Room;
+      setRoom(next);setPlayerId(data.playerId);setPlayerName(data.playerName||name);
+      rememberSession(next.code,data.playerId,data.playerName||name,"host");
+      setScreen("host");
+    } catch { setError("Could not reach the room service. Check your connection and try again."); }
   }
-  function join(e:FormEvent) {
+
+  async function join(e:FormEvent) {
     e.preventDefault();setError("");
-    const current=readRoom();const code=joinCode.trim().toUpperCase();const name=joinName.trim();
+    const code=joinCode.trim().toUpperCase();const name=joinName.trim();
     if(!code||!name)return setError("Enter your room code and your name.");
-    if(!current||current.code!==code)return setError("Room not found in this browser preview. Cross-device rooms will be enabled with live backend sync.");
-    if(current.status==="finished")return setError("This game has already ended.");
-    const id=newId();const next={...current,players:[...current.players,{id,name,card:newCard(),marks:[12]}]};
-    commit(next);sessionStorage.setItem(PLAYER_KEY,JSON.stringify({id,name}));setPlayerId(id);setPlayerName(name);setScreen("player");
+    try {
+      const response=await fetch("/api/rooms/"+code+"/join",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name})});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)return setError(data.error||"Could not join this room. Check the code and try again.");
+      const next=data.room as Room;
+      setRoom(next);setPlayerId(data.playerId);setPlayerName(data.playerName||name);
+      rememberSession(next.code,data.playerId,data.playerName||name,"player");
+      setScreen("player");
+    } catch { setError("Could not reach the room service. Check your connection and try again."); }
   }
-  function updateMe(fn:(p:Player)=>Player) {
-    if(!room||!me)return;
-    commit({...room,players:room.players.map(p=>p.id===playerId?fn(p):p)});
+
+  async function control(action:string,targetPlayerId?:string) {
+    if(!room)return;
+    setError("");
+    try {
+      const response=await fetch("/api/rooms/"+room.code+"/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,playerId:targetPlayerId})});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)return setError(data.error||"The host action could not be completed.");
+      setRoom(data.room as Room);
+    } catch { setError("Could not reach the room service. Please try again."); }
   }
-  function toggle(n:number) {
+
+  async function toggle(n:number) {
     if(n===12||room?.status!=="playing"||!me)return;
-    updateMe(p=>({...p,marks:p.marks.includes(n)?p.marks.filter(x=>x!==n):[...p.marks,n]}));
+    const marks=me.marks.includes(n)?me.marks.filter(x=>x!==n):[...me.marks,n];
+    setError("");
+    try {
+      const response=await fetch("/api/rooms/"+room.code+"/marks",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({marks})});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)return setError(data.error||"That square could not be updated.");
+      setRoom(data.room as Room);
+    } catch { setError("Could not save your bingo card. Please try again."); }
   }
-  function claim() {
+
+  async function claim() {
     if(!room||!me||!myBingo||me.claimAt)return;
-    commit({...room,players:room.players.map(p=>p.id===playerId?{...p,claimAt:Date.now()}:p)});
+    setError("");
+    try {
+      const response=await fetch("/api/rooms/"+room.code+"/claim",{method:"POST"});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)return setError(data.error||"Your BINGO claim could not be sent.");
+      setRoom(data.room as Room);
+    } catch { setError("Could not send your BINGO claim. Please try again."); }
   }
-  function newRound() {
-    if(!room)return;const host=room.players.find(p=>p.id===playerId);if(!host)return;
-    const id=newId();commit({...room,code:newCode(),status:"waiting",winnerId:undefined,players:[{id,name:host.name,card:newCard(),marks:[12]}]});
-    sessionStorage.setItem(PLAYER_KEY,JSON.stringify({id,name:host.name}));setPlayerId(id);setScreen("host");
+
+  function newRound() { void control("restart"); }
+
+  function leaveGame() {
+    sessionStorage.removeItem(SESSION_KEY);
+    setRoom(null);setPlayerId("");setPlayerName("");setError("");setScreen("home");
   }
+
   async function copyCode() {
     if(!room)return;
     try{await navigator.clipboard.writeText(room.code);setCopied(true);window.setTimeout(()=>setCopied(false),1500);}
