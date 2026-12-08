@@ -1,88 +1,85 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { randomUUID } from 'node:crypto';
-import { createBingoCard, hasBingo } from '@/lib/bingo';
-import { getDb } from '@/lib/db';
-import { apiError, authenticateRoomPlayer, getRoomState, normalizeCode } from '@/lib/rooms';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { authenticateHost, broadcastRoomUpdate } from '@/lib/room-api';
+import { normalizeRoomCode, sanitizeName } from '@/lib/security';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
 type Context = { params: Promise<{ code: string }> };
 
 export async function POST(request: NextRequest, context: Context) {
   try {
-    const { code: rawCode } = await context.params;
-    const code = normalizeCode(rawCode);
-    const identity = await authenticateRoomPlayer(request, code);
-    if (!identity) return NextResponse.json({ error: 'Your room session has expired. Join again.' }, { status: 401 });
-    if (identity.role !== 'host') return NextResponse.json({ error: 'Only the host can control this game.' }, { status: 403 });
-
+    const code = normalizeRoomCode((await context.params).code);
+    const room = await authenticateHost(code);
+    if (!room) return NextResponse.json({ error: 'Host access expired. Enter the host PIN again.' }, { status: 401 });
     const body = await request.json().catch(() => ({}));
     const action = typeof body.action === 'string' ? body.action : '';
-    const db = getDb();
+    const db = getSupabaseAdmin();
 
     if (action === 'start') {
-      const rows = await db`
-        UPDATE gp_rooms SET status = 'playing', updated_at = now()
-        WHERE code = ${code} AND status = 'waiting'
-        RETURNING id
-      `;
-      if (!rows[0]) return NextResponse.json({ error: 'This room cannot be started in its current state.' }, { status: 409 });
-    } else if (action === 'finish') {
-      const rows = await db`
-        UPDATE gp_rooms SET status = 'finished', updated_at = now()
-        WHERE code = ${code} AND status <> 'finished'
-        RETURNING id
-      `;
-      if (!rows[0]) return NextResponse.json({ error: 'This game has already ended.' }, { status: 409 });
-    } else if (action === 'approve') {
-      const playerId = typeof body.playerId === 'string' ? body.playerId : '';
-      const claimed = await db`
-        SELECT p.marks, p.claimed_at
-        FROM gp_players p
-        INNER JOIN gp_rooms r ON r.id = p.room_id
-        WHERE p.id = ${playerId} AND r.code = ${code}
-        LIMIT 1
-      `;
-      if (!claimed[0]?.claimed_at || !hasBingo((claimed[0].marks as number[]) ?? [])) {
-        return NextResponse.json({ error: 'That player does not have a valid BINGO claim.' }, { status: 409 });
+      if (room.status !== 'LOBBY') return NextResponse.json({ error: 'The room must be in the lobby before starting.' }, { status: 409 });
+      const { error } = await db.from('rooms').update({ status: 'ACTIVE', started_at: new Date().toISOString() }).eq('id', room.id);
+      if (error) throw error;
+    } else if (action === 'pause') {
+      if (room.status !== 'ACTIVE') return NextResponse.json({ error: 'Only an active game can be paused.' }, { status: 409 });
+      const { error } = await db.from('rooms').update({ status: 'PAUSED' }).eq('id', room.id);
+      if (error) throw error;
+    } else if (action === 'resume') {
+      if (room.status !== 'PAUSED') return NextResponse.json({ error: 'This game is not paused.' }, { status: 409 });
+      const { error } = await db.from('rooms').update({ status: 'ACTIVE' }).eq('id', room.id);
+      if (error) throw error;
+    } else if (action === 'end') {
+      const { error } = await db.from('rooms').update({ status: 'ENDED', ended_at: new Date().toISOString() }).eq('id', room.id);
+      if (error) throw error;
+    } else if (action === 'reset') {
+      const { error } = await db.rpc('host_reset_room', { p_room_id: room.id });
+      if (error) throw error;
+    } else if (action === 'approve' || action === 'reject') {
+      const winnerId = typeof body.winnerId === 'string' ? body.winnerId : '';
+      const { data: winner, error: winnerError } = await db.from('winners')
+        .select('id,status').eq('id', winnerId).eq('room_id', room.id).maybeSingle();
+      if (winnerError) throw winnerError;
+      if (!winner || winner.status !== 'PENDING') return NextResponse.json({ error: 'That win claim is no longer pending.' }, { status: 409 });
+      if (action === 'approve') {
+        const { count, error: countError } = await db.from('winners').select('*', { count: 'exact', head: true })
+          .eq('room_id', room.id).eq('status','APPROVED');
+        if (countError) throw countError;
+        if ((count ?? 0) >= room.max_winners) return NextResponse.json({ error: 'The room has reached its winner limit.' }, { status: 409 });
       }
-      const rows = await db`
-        UPDATE gp_rooms SET status = 'finished', winner_player_id = ${playerId}, updated_at = now()
-        WHERE code = ${code} AND status = 'playing' AND winner_player_id IS NULL
-        RETURNING id
-      `;
-      if (!rows[0]) return NextResponse.json({ error: 'A winner has already been confirmed or the game has ended.' }, { status: 409 });
-    } else if (action === 'restart') {
-      await db.begin(async (tx) => {
-        const rooms = await tx`SELECT id FROM gp_rooms WHERE code = ${code} AND status = 'finished' LIMIT 1`;
-        if (!rooms[0]) throw new Error('ROOM_NOT_FINISHED');
-        const players = await tx`SELECT id FROM gp_players WHERE room_id = ${rooms[0].id}`;
-        for (const player of players) {
-          await tx`
-            UPDATE gp_players
-            SET card = ${JSON.stringify(createBingoCard())}::jsonb,
-                marks = ARRAY[12]::smallint[],
-                claimed_at = NULL
-            WHERE id = ${player.id}
-          `;
-        }
-        await tx`
-          UPDATE gp_rooms
-          SET status = 'waiting', winner_player_id = NULL, updated_at = now()
-          WHERE id = ${rooms[0].id}
-        `;
-      });
+      const { error } = await db.from('winners').update({ status: action === 'approve' ? 'APPROVED' : 'REJECTED', reviewed_at: new Date().toISOString() })
+        .eq('id', winnerId).eq('status','PENDING');
+      if (error) throw error;
+    } else if (action === 'remove_player') {
+      const playerId = typeof body.playerId === 'string' ? body.playerId : '';
+      const { error } = await db.from('players').delete().eq('id', playerId).eq('room_id', room.id);
+      if (error) throw error;
+    } else if (action === 'add_prompt') {
+      const text = sanitizeName(body.text).slice(0, 120);
+      if (text.length < 4) return NextResponse.json({ error: 'Enter a prompt with at least four characters.' }, { status: 400 });
+      if (room.status !== 'LOBBY') return NextResponse.json({ error: 'Prompts can only be edited before the game starts.' }, { status: 409 });
+      const { error } = await db.from('prompts').insert({ room_id: room.id, text });
+      if (error) throw error;
+    } else if (action === 'update_prompt') {
+      const promptId = typeof body.promptId === 'string' ? body.promptId : '';
+      const text = sanitizeName(body.text).slice(0, 120);
+      if (!promptId || text.length < 4) return NextResponse.json({ error: 'Choose a prompt and enter valid text.' }, { status: 400 });
+      if (room.status !== 'LOBBY') return NextResponse.json({ error: 'Prompts can only be edited before the game starts.' }, { status: 409 });
+      const { error } = await db.from('prompts').update({ text }).eq('id', promptId).eq('room_id', room.id);
+      if (error) throw error;
+    } else if (action === 'remove_prompt') {
+      const promptId = typeof body.promptId === 'string' ? body.promptId : '';
+      if (!promptId) return NextResponse.json({ error: 'Choose a prompt to remove.' }, { status: 400 });
+      if (room.status !== 'LOBBY') return NextResponse.json({ error: 'Prompts can only be edited before the game starts.' }, { status: 409 });
+      const { error } = await db.from('prompts').delete().eq('id', promptId).eq('room_id', room.id);
+      if (error) throw error;
     } else {
       return NextResponse.json({ error: 'Unknown host action.' }, { status: 400 });
     }
 
-    const room = await getRoomState(code, identity.id);
-    return NextResponse.json({ room, playerId: identity.id, role: 'host' });
+    await broadcastRoomUpdate(code);
+    return NextResponse.json({ success: true, action });
   } catch (error) {
-    if (error instanceof Error && error.message === 'ROOM_NOT_FINISHED') {
-      return NextResponse.json({ error: 'Finish the current round before restarting.' }, { status: 409 });
-    }
-    return apiError(error);
+    console.error('[GatherPlay host control]', error);
+    return NextResponse.json({ error: 'The host action could not be completed.' }, { status: 500 });
   }
 }
