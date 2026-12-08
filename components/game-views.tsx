@@ -256,7 +256,15 @@ export function PlayerView({ roomCode }: { roomCode: string }) {
       });
       const data = await readJson(response);
       if (!response.ok) return setError(data.error ?? 'That square could not be marked.');
-      setNotice(data.result?.win_type ? 'BINGO! Your claim has been sent to the host.' : 'Match recorded. Keep going!');
+      if (data.result?.claim_created) {
+        setNotice('BINGO! Your claim has been sent to the host.');
+      } else if (data.result?.winner_limit_reached) {
+        setError('Your match was saved, but this room has reached its maximum number of winners.');
+      } else if (data.result?.already_claimed) {
+        setNotice('Match recorded. You already have a BINGO claim awaiting review or approved.');
+      } else {
+        setNotice('Match recorded. Keep going!');
+      }
       setSelectedSquare(null); setTargetCode('');
       await refresh();
     } catch {
