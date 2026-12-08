@@ -21,7 +21,7 @@ export async function authenticateHost(roomCode: string) {
   if (!token) return null;
   const db = getSupabaseAdmin();
   const { data: room, error } = await db.from('rooms')
-    .select('id,code,event_name,status,max_winners,passcode,host_session_token_hash')
+    .select('id,code,event_name,status,max_winners,passcode,host_session_token_hash,paused_at,paused_total_seconds')
     .eq('code', roomCode).maybeSingle();
   if (error || !room || !room.host_session_token_hash || room.host_session_token_hash !== hashToken(token)) return null;
   return room;
