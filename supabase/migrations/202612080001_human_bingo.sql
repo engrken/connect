@@ -215,7 +215,7 @@ begin
         and status in ('PENDING','APPROVED')
     ) then
       insert into public.winners(room_id, player_id, win_type, validated_at, status)
-      values (v_room_id, p_player_id, v_win_type, now(), 'PENDING')
+      values (v_room_id, p_player_id, v_win_type, clock_timestamp(), 'PENDING')
       returning id into v_winner_id;
     end if;
   end if;
@@ -273,6 +273,96 @@ begin
 end;
 $fn$;
 
+-- Start the round atomically and deal final cards after host prompt edits.
+create or replace function public.host_start_room(p_room_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $start$
+declare
+  v_room_status text;
+  v_player record;
+  v_grid jsonb;
+begin
+  select status into v_room_status
+  from public.rooms where id = p_room_id for update;
+  if v_room_status is null then raise exception 'ROOM_NOT_FOUND' using errcode = 'P0002'; end if;
+  if v_room_status <> 'LOBBY' then raise exception 'ROOM_NOT_IN_LOBBY' using errcode = '55000'; end if;
+
+  for v_player in select id from public.players where room_id = p_room_id loop
+    select jsonb_agg(prompt_row.prompt) into v_grid
+    from (
+      select jsonb_build_object('id', id, 'text', text) as prompt
+      from public.prompts
+      where room_id is null or room_id = p_room_id
+      order by random()
+      limit 24
+    ) prompt_row;
+    if coalesce(jsonb_array_length(v_grid), 0) < 24 then
+      raise exception 'NOT_ENOUGH_PROMPTS' using errcode = '55000';
+    end if;
+    v_grid := jsonb_insert(v_grid, '{12}', '{"free":true,"text":"FREE"}'::jsonb);
+    update public.player_cards
+    set grid = v_grid,
+        completed_squares = jsonb_build_object('12', jsonb_build_object('free', true))
+    where player_id = v_player.id;
+  end loop;
+
+  update public.rooms
+  set status = 'ACTIVE', started_at = clock_timestamp(), paused_at = null,
+      paused_total_seconds = 0, ended_at = null
+  where id = p_room_id;
+end;
+$start$;
+
+-- Winner review is serialized by locking the room so the max winner count cannot be exceeded.
+create or replace function public.host_review_winner(
+  p_room_id uuid,
+  p_winner_id uuid,
+  p_decision text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $review$
+declare
+  v_max_winners integer;
+  v_status text;
+  v_approved_count integer;
+begin
+  if p_decision not in ('APPROVED','REJECTED') then
+    raise exception 'INVALID_WINNER_DECISION' using errcode = '22023';
+  end if;
+
+  select max_winners into v_max_winners
+  from public.rooms where id = p_room_id for update;
+  if v_max_winners is null then raise exception 'ROOM_NOT_FOUND' using errcode = 'P0002'; end if;
+
+  select status into v_status
+  from public.winners
+  where id = p_winner_id and room_id = p_room_id
+  for update;
+  if v_status is distinct from 'PENDING' then
+    raise exception 'WINNER_NOT_PENDING' using errcode = '55000';
+  end if;
+
+  if p_decision = 'APPROVED' then
+    select count(*) into v_approved_count
+    from public.winners
+    where room_id = p_room_id and status = 'APPROVED';
+    if v_approved_count >= v_max_winners then
+      raise exception 'WINNER_LIMIT_REACHED' using errcode = '54000';
+    end if;
+  end if;
+
+  update public.winners
+  set status = p_decision, reviewed_at = clock_timestamp()
+  where id = p_winner_id and room_id = p_room_id and status = 'PENDING';
+end;
+$review$;
+
 alter table public.rooms enable row level security;
 alter table public.players enable row level security;
 alter table public.prompts enable row level security;
@@ -287,6 +377,10 @@ revoke all on function public.submit_square_mark(uuid, integer, char) from publi
 grant execute on function public.submit_square_mark(uuid, integer, char) to service_role;
 revoke all on function public.host_reset_room(uuid) from public, anon, authenticated;
 grant execute on function public.host_reset_room(uuid) to service_role;
+revoke all on function public.host_start_room(uuid) from public, anon, authenticated;
+grant execute on function public.host_start_room(uuid) to service_role;
+revoke all on function public.host_review_winner(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.host_review_winner(uuid, uuid, text) to service_role;
 
 -- Add global, non-sensitive starter prompts (idempotent).
 insert into public.prompts(room_id, text)
