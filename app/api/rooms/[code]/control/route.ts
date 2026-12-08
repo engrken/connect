@@ -22,14 +22,14 @@ export async function POST(request: NextRequest, context: Context) {
       if (error) throw error;
     } else if (action === 'pause') {
       if (room.status !== 'ACTIVE') return NextResponse.json({ error: 'Only an active game can be paused.' }, { status: 409 });
-      const { error } = await db.from('rooms').update({ status: 'PAUSED' }).eq('id', room.id);
+      const { error } = await db.from('rooms').update({ status: 'PAUSED', paused_at: new Date().toISOString() }).eq('id', room.id);
       if (error) throw error;
     } else if (action === 'resume') {
       if (room.status !== 'PAUSED') return NextResponse.json({ error: 'This game is not paused.' }, { status: 409 });
-      const { error } = await db.from('rooms').update({ status: 'ACTIVE' }).eq('id', room.id);
+      const { error } = await db.from('rooms').update({ status: 'ACTIVE', paused_total_seconds: (room.paused_total_seconds ?? 0) + Math.max(0, Math.floor((Date.now() - new Date(room.paused_at).getTime()) / 1000)), paused_at: null }).eq('id', room.id);
       if (error) throw error;
     } else if (action === 'end') {
-      const { error } = await db.from('rooms').update({ status: 'ENDED', ended_at: new Date().toISOString() }).eq('id', room.id);
+      const { error } = await db.from('rooms').update({ status: 'ENDED', ended_at: new Date().toISOString(), paused_total_seconds: (room.paused_total_seconds ?? 0) + (room.paused_at ? Math.max(0, Math.floor((Date.now() - new Date(room.paused_at).getTime()) / 1000)) : 0), paused_at: null }).eq('id', room.id);
       if (error) throw error;
     } else if (action === 'reset') {
       const { error } = await db.rpc('host_reset_room', { p_room_id: room.id });
