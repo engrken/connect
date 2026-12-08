@@ -11,7 +11,7 @@ GatherPlay is an independent group-games platform. **Human Bingo is the only pla
 
 ## Stack
 
-Next.js App Router, TypeScript, Supabase Postgres, Supabase Realtime Broadcast, and Vercel.
+Next.js App Router, TypeScript, Tailwind CSS v4/PostCSS, Supabase Postgres, Supabase Realtime Broadcast, and Vercel.
 
 ## Supabase capacity planning
 
