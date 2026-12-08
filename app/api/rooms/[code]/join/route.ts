@@ -22,24 +22,24 @@ export async function POST(request: NextRequest, context: Context) {
     if (!name) return NextResponse.json({ error: 'Enter your name to join the game.' }, { status: 400 });
 
     const db = getDb();
-    const rooms = await db\`
+    const rooms = await db`
       SELECT id, status FROM gp_rooms
-      WHERE code = \${code} AND expires_at > now()
+      WHERE code = ${code} AND expires_at > now()
       LIMIT 1
-    \`;
+    `;
     if (!rooms[0]) return NextResponse.json({ error: 'Room not found. Check the code with your host.' }, { status: 404 });
     if (rooms[0].status === 'finished') return NextResponse.json({ error: 'This game has already ended.' }, { status: 409 });
 
     const playerId = randomUUID();
     const token = createSessionToken();
-    await db\`
+    await db`
       INSERT INTO gp_players (id, room_id, name, role, card, marks, session_hash)
       VALUES (
-        \${playerId}, \${rooms[0].id}, \${name}, 'player',
-        \${JSON.stringify(createBingoCard())}::jsonb, ARRAY[12]::smallint[],
-        \${hashSessionToken(token)}
+        ${playerId}, ${rooms[0].id}, ${name}, 'player',
+        ${JSON.stringify(createBingoCard())}::jsonb, ARRAY[12]::smallint[],
+        ${hashSessionToken(token)}
       )
-    \`;
+    `;
 
     const room = await getRoomState(code, playerId);
     const response = NextResponse.json({ room, playerId, playerName: name, role: 'player' }, { status: 201 });
