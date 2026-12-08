@@ -1,7 +1,7 @@
 'use client';
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { getSupabasePublicConfig } from '@/lib/supabase-admin';
+import { getSupabasePublicConfig } from '@/lib/supabase-public-config';
 
 let browserClient: SupabaseClient | null = null;
 
