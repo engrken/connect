@@ -8,7 +8,7 @@ export const BINGO_LINES: Array<{ type: WinType; indices: number[] }> = [
 ];
 
 export function getWinType(completedIndices: number[]): WinType | null {
-  const marked = new Set(completedIndices);
+  const marked = new Set([...completedIndices, 12]);
   return BINGO_LINES.find((line) => line.indices.every((index) => marked.has(index)))?.type ?? null;
 }
 
