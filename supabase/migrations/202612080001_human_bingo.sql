@@ -104,6 +104,8 @@ declare
   v_col integer;
   v_count integer;
   v_winner_count integer;
+  v_has_live_claim boolean := false;
+  v_claim_created boolean := false;
 begin
   if p_square_index < 0 or p_square_index > 24 or p_square_index = 12 then
     raise exception 'INVALID_SQUARE' using errcode = '22023';
@@ -209,14 +211,17 @@ begin
     from public.winners
     where room_id = v_room_id and status in ('PENDING','APPROVED');
 
-    if v_winner_count < v_max_winners and not exists (
+    select exists (
       select 1 from public.winners
       where room_id = v_room_id and player_id = p_player_id
         and status in ('PENDING','APPROVED')
-    ) then
+    ) into v_has_live_claim;
+
+    if v_winner_count < v_max_winners and not v_has_live_claim then
       insert into public.winners(room_id, player_id, win_type, validated_at, status)
       values (v_room_id, p_player_id, v_win_type, clock_timestamp(), 'PENDING')
       returning id into v_winner_id;
+      v_claim_created := true;
     end if;
   end if;
 
@@ -225,7 +230,9 @@ begin
     'completed_squares', v_completed,
     'win_type', v_win_type,
     'winner_id', v_winner_id,
-    'winner_limit_reached', v_win_type is not null and v_winner_id is null
+    'claim_created', v_claim_created,
+    'already_claimed', v_has_live_claim,
+    'winner_limit_reached', v_win_type is not null and not v_claim_created and not v_has_live_claim and v_winner_count >= v_max_winners
   );
 end;
 $$;
@@ -241,6 +248,7 @@ as $fn$
 declare
   v_player record;
   v_grid jsonb;
+  v_player_count integer;
 begin
   perform 1 from public.rooms where id = p_room_id for update;
   if not found then raise exception 'ROOM_NOT_FOUND' using errcode = 'P0002'; end if;
@@ -251,9 +259,9 @@ begin
   where id = p_room_id;
 
   for v_player in select id from public.players where room_id = p_room_id loop
-    select jsonb_agg(prompt_row.prompt) into v_grid
+    select jsonb_agg(prompt_row.prompt order by prompt_row.shuffle_order) into v_grid
     from (
-      select jsonb_build_object('id', id, 'text', text) as prompt
+      select jsonb_build_object('id', id, 'text', text) as prompt, random() as shuffle_order
       from public.prompts
       where room_id is null or room_id = p_room_id
       order by random()
