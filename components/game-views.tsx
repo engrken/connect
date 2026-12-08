@@ -495,6 +495,13 @@ export function DisplayView({ roomCode }: { roomCode: string }) {
     <main className="gp-display">
       {state && <RealtimeRoom roomCode={roomCode} onRefresh={()=>void refresh()} />}
       <header className="gp-display-header"><span className="gp-display-brand">✳ GATHERPLAY</span><span className="gp-display-event">{state?.room.eventName ?? 'HUMAN BINGO'}</span><span className="gp-display-status">{statusLabel(state?.room.status)}</span></header>
+      {state?.winners.length ? (
+        <section className="gp-display-winner-banner" aria-live="polite">
+          <span>✦ LATEST VERIFIED BINGO</span>
+          <strong>{state.winners[state.winners.length - 1].playerName}</strong>
+          <small>{state.winners[state.winners.length - 1].win_type.toUpperCase()} · WINNER</small>
+        </section>
+      ) : null}
       {loading && !state ? <div className="gp-loading">Loading event display…</div> : !state ? <div className="gp-display-error">Room not found. Check the six-character code.</div> : (
         <div className="gp-display-layout">
           <section className="gp-display-main">
