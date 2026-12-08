@@ -17,6 +17,13 @@ function shuffle<T>(items: T[]): T[] {
   return copy;
 }
 
+function uniqueName(base: string, used: Set<string>): string {
+  if (!used.has(base.toLocaleLowerCase())) return base;
+  let suffix = 2;
+  while (used.has((base + ' (' + suffix + ')').toLocaleLowerCase())) suffix++;
+  return (base.slice(0, Math.max(1, 40 - String(suffix).length - 3)) + ' (' + suffix + ')').slice(0, 40);
+}
+
 export async function POST(request: NextRequest, context: Context) {
   try {
     const code = normalizeRoomCode((await context.params).code);
@@ -32,35 +39,6 @@ export async function POST(request: NextRequest, context: Context) {
     if (!room) return NextResponse.json({ error: 'Room not found. Check the code with your host.' }, { status: 404 });
     if (room.status !== 'LOBBY') return NextResponse.json({ error: 'This room is no longer accepting new players.' }, { status: 409 });
 
-    const { data: existing, error: namesError } = await db.from('players').select('name').eq('room_id', room.id);
-    if (namesError) throw namesError;
-    const usedNames = new Set((existing ?? []).map((p: {name:string}) => p.name.toLocaleLowerCase()));
-    let name = requestedName;
-    if (usedNames.has(name.toLocaleLowerCase())) {
-      let suffix = 2;
-      while (usedNames.has((requestedName + ' (' + suffix + ')').toLocaleLowerCase())) suffix++;
-      name = (requestedName.slice(0, Math.max(1, 40 - String(suffix).length - 3)) + ' (' + suffix + ')').slice(0,40);
-    }
-
-    let player: any = null;
-    for (let attempt = 0; attempt < 30; attempt++) {
-      const codeDigit = makePlayerCode();
-      const { data, error } = await db.from('players').insert({
-        id: randomUUID(), room_id: room.id, name, code_digit: codeDigit, session_token_hash: hashToken(makeToken())
-      }).select('id,name,code_digit').single();
-      if (!error && data) {
-        player = { ...data, codeDigit };
-        break;
-      }
-      if (error.code !== '23505') throw error;
-    }
-    if (!player) return NextResponse.json({ error: 'No player codes are available in this room.' }, { status: 503 });
-
-    // Rotate the opaque client token once the player id has been allocated.
-    const clientToken = makeToken();
-    const { error: tokenError } = await db.from('players').update({ session_token_hash: hashToken(clientToken) }).eq('id', player.id);
-    if (tokenError) throw tokenError;
-
     const [{ data: globalPrompts, error: globalError }, { data: roomPrompts, error: roomPromptError }] = await Promise.all([
       db.from('prompts').select('id,text').is('room_id', null),
       db.from('prompts').select('id,text').eq('room_id', room.id)
@@ -70,14 +48,44 @@ export async function POST(request: NextRequest, context: Context) {
     const prompts = shuffle([...(globalPrompts ?? []), ...(roomPrompts ?? [])]);
     if (prompts.length < 24) return NextResponse.json({ error: 'The room does not have enough bingo prompts. Please contact the host.' }, { status: 503 });
     const grid = [...prompts.slice(0,12), { free: true, text: 'FREE' }, ...prompts.slice(12,24)];
-    const { error: cardError } = await db.from('player_cards').insert({ player_id: player.id, grid, completed_squares: { '12': { free: true } } });
-    if (cardError) throw cardError;
+
+    let joined: { id: string; name: string; code_digit: string; token: string } | null = null;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const { data: existing, error: namesError } = await db.from('players').select('name').eq('room_id', room.id);
+      if (namesError) throw namesError;
+      const usedNames = new Set((existing ?? []).map((player) => player.name.toLocaleLowerCase()));
+      const name = uniqueName(requestedName, usedNames);
+      const codeDigit = makePlayerCode();
+      const token = makeToken();
+      const playerId = randomUUID();
+      const { data: player, error: insertError } = await db.from('players').insert({
+        id: playerId, room_id: room.id, name, code_digit: codeDigit, session_token_hash: hashToken(token)
+      }).select('id,name,code_digit').single();
+
+      if (insertError) {
+        if (insertError.code === '23505') continue;
+        throw insertError;
+      }
+
+      const { error: cardError } = await db.from('player_cards').insert({
+        player_id: player.id,
+        grid,
+        completed_squares: { '12': { free: true } }
+      });
+      if (cardError) {
+        await db.from('players').delete().eq('id', player.id);
+        throw cardError;
+      }
+      joined = { id: player.id, name: player.name, code_digit: player.code_digit, token };
+      break;
+    }
+    if (!joined) return NextResponse.json({ error: 'Could not allocate a unique player code. Please try again.' }, { status: 503 });
 
     await broadcastRoomUpdate(code);
     return NextResponse.json({
-      player: { id: player.id, name: player.name, codeDigit: player.code_digit },
+      player: { id: joined.id, name: joined.name, codeDigit: joined.code_digit },
       room: { code, eventName: room.event_name, status: room.status },
-      sessionToken: clientToken,
+      sessionToken: joined.token,
       card: grid
     }, { status: 201 });
   } catch (error) {
