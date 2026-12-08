@@ -49,9 +49,7 @@ export async function POST(request: NextRequest, context: Context) {
         id: randomUUID(), room_id: room.id, name, code_digit: codeDigit, session_token_hash: hashToken(makeToken())
       }).select('id,name,code_digit').single();
       if (!error && data) {
-        const token = (await db.from('players').select('session_token_hash').eq('id', data.id).single()).data;
-        player = { ...data, codeDigit, tokenHash: data.session_token_hash ?? token?.session_token_hash };
-        // The raw token is created in the next step; store only its hash.
+        player = { ...data, codeDigit };
         break;
       }
       if (error.code !== '23505') throw error;
@@ -72,7 +70,7 @@ export async function POST(request: NextRequest, context: Context) {
     const prompts = shuffle([...(globalPrompts ?? []), ...(roomPrompts ?? [])]);
     if (prompts.length < 24) return NextResponse.json({ error: 'The room does not have enough bingo prompts. Please contact the host.' }, { status: 503 });
     const grid = [...prompts.slice(0,12), { free: true, text: 'FREE' }, ...prompts.slice(12,24)];
-    const { error: cardError } = await db.from('player_cards').insert({ player_id: player.id, grid, completed_squares: {} });
+    const { error: cardError } = await db.from('player_cards').insert({ player_id: player.id, grid, completed_squares: { '12': { free: true } } });
     if (cardError) throw cardError;
 
     await broadcastRoomUpdate(code);
