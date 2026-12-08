@@ -10,7 +10,7 @@ export async function GET(_request: NextRequest, context: Context) {
   try {
     const code = normalizeRoomCode((await context.params).code);
     const db = getSupabaseAdmin();
-    const { data: room, error } = await db.from('rooms').select('id,code,event_name,status,max_winners,started_at,ended_at').eq('code', code).maybeSingle();
+    const { data: room, error } = await db.from('rooms').select('id,code,event_name,status,max_winners,started_at,paused_at,paused_total_seconds,ended_at').eq('code', code).maybeSingle();
     if (error) throw error;
     if (!room) return NextResponse.json({ error: 'Room not found.' }, { status: 404 });
     const [{ count: playerCount, error: countError }, { data: winners, error: winnerError }] = await Promise.all([
@@ -25,8 +25,10 @@ export async function GET(_request: NextRequest, context: Context) {
       : { data: [], error: null };
     if (namesError) throw namesError;
     const names = new Map((playerRows ?? []).map((p) => [p.id,p.name]));
+    const timerEnd = room.paused_at ?? room.ended_at ?? new Date().toISOString();
+    const elapsedSeconds = room.started_at ? Math.max(0, Math.floor((new Date(timerEnd).getTime() - new Date(room.started_at).getTime()) / 1000) - (room.paused_total_seconds ?? 0)) : 0;
     return NextResponse.json({
-      room: { code: room.code, eventName: room.event_name, status: room.status, maxWinners: room.max_winners, startedAt: room.started_at, endedAt: room.ended_at },
+      room: { code: room.code, eventName: room.event_name, status: room.status, maxWinners: room.max_winners, elapsedSeconds },
       playerCount: playerCount ?? 0,
       winners: (winners ?? []).map((w) => ({ ...w, playerName: names.get(w.player_id) ?? 'Player' })),
       recentTicker: (winners ?? []).slice(-5).reverse().map((w) => ({ playerName: names.get(w.player_id) ?? 'Player', winType: w.win_type, at: w.validated_at }))
