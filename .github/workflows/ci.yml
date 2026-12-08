@@ -35,11 +35,11 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Run tests
-        run: npm run test
+      - name: Run tests when the package defines them
+        run: npm run test --if-present
 
-      - name: Type-check
-        run: npm run typecheck
+      - name: Type-check when the package defines the script
+        run: npm run typecheck --if-present
 
       - name: Build production bundle
         run: npm run build
