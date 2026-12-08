@@ -27,18 +27,18 @@ export async function POST(request: NextRequest) {
       const token = createSessionToken();
       try {
         await db.begin(async (tx) => {
-          await tx\`
+          await tx`
             INSERT INTO gp_rooms (id, code, title, status)
-            VALUES (\${roomId}, \${code}, \${title}, 'waiting')
-          \`;
-          await tx\`
+            VALUES (${roomId}, ${code}, ${title}, 'waiting')
+          `;
+          await tx`
             INSERT INTO gp_players (id, room_id, name, role, card, marks, session_hash)
             VALUES (
-              \${playerId}, \${roomId}, \${hostName}, 'host',
-              \${JSON.stringify(createBingoCard())}::jsonb, ARRAY[12]::smallint[],
-              \${hashSessionToken(token)}
+              ${playerId}, ${roomId}, ${hostName}, 'host',
+              ${JSON.stringify(createBingoCard())}::jsonb, ARRAY[12]::smallint[],
+              ${hashSessionToken(token)}
             )
-          \`;
+          `;
         });
 
         const room = await getRoomState(code, playerId);
