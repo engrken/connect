@@ -235,7 +235,14 @@ export function PlayerView({ roomCode }: { roomCode: string }) {
     setSession(saved);
   }, [roomCode]);
 
-  useEffect(() => { if (session) void refresh(); }, [session, refresh]);
+  useEffect(() => {
+    if (!session) return;
+    void refresh();
+    // Mobile cards poll their own state; only the host and big screen hold
+    // Realtime subscriptions so room-wide broadcasts do not fan out to every phone.
+    const timer = window.setInterval(() => void refresh(), 3000);
+    return () => window.clearInterval(timer);
+  }, [session, refresh]);
 
   async function submitMark(event: FormEvent) {
     event.preventDefault();
@@ -267,7 +274,6 @@ export function PlayerView({ roomCode }: { roomCode: string }) {
 
   return (
     <main className="gp-shell gp-player-shell">
-      {state && <RealtimeRoom roomCode={roomCode} onRefresh={() => void refresh()} />}
       <header className="gp-header">
         <a className="gp-brand" href="/"><span className="gp-brand-mark">✳</span> gather<span>play</span></a>
         <span className="gp-room-pill">{state ? statusLabel(state.room.status) : 'CONNECTING'}</span>
