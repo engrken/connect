@@ -16,7 +16,7 @@ export function validateSquareMark(args: {
   ownCode: string;
   targetCode: string;
   squareIndex: number;
-  completedSquares: Record<string, { target_code: string }>;
+  completedSquares: Record<string, { target_code?: string; free?: boolean }>;
 }): { valid: true } | { valid: false; reason: string } {
   const { ownCode, targetCode, squareIndex, completedSquares } = args;
   if (!Number.isInteger(squareIndex) || squareIndex < 0 || squareIndex > 24 || squareIndex === 12) return { valid: false, reason: 'INVALID_SQUARE' };
