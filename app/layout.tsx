@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "GatherPlay — Good games. Great company.",
-  description: "Bring people together with Human Bingo. More group games coming soon."
+  title: "GatherPlay Human Bingo — Find your people",
+  description: "A live, mobile-friendly Human Bingo game for events, teams, classrooms and gatherings."
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
