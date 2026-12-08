@@ -1,58 +1,56 @@
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { createBingoCard } from '@/lib/bingo';
-import { getDb } from '@/lib/db';
-import { apiError, attachSessionCookie, createSessionToken, getRoomState, hashSessionToken } from '@/lib/rooms';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { makePasscodeHash, makeRoomCode, hashToken, makeToken } from '@/lib/security';
+import { hostCookieName } from '@/lib/security';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function makeRoomCode() {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
-}
-
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
-    const hostName = typeof body.hostName === 'string' ? body.hostName.trim().slice(0, 32) : '';
-    const title = typeof body.eventTitle === 'string' ? body.eventTitle.trim().slice(0, 48) || 'Human Bingo' : 'Human Bingo';
-    if (!hostName) return NextResponse.json({ error: 'Enter your name to host the game.' }, { status: 400 });
-
-    const db = getDb();
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const code = makeRoomCode();
-      const roomId = randomUUID();
-      const playerId = randomUUID();
-      const token = createSessionToken();
-      try {
-        await db.begin(async (tx) => {
-          await tx`
-            INSERT INTO gp_rooms (id, code, title, status)
-            VALUES (${roomId}, ${code}, ${title}, 'waiting')
-          `;
-          await tx`
-            INSERT INTO gp_players (id, room_id, name, role, card, marks, session_hash)
-            VALUES (
-              ${playerId}, ${roomId}, ${hostName}, 'host',
-              ${JSON.stringify(createBingoCard())}::jsonb, ARRAY[12]::smallint[],
-              ${hashSessionToken(token)}
-            )
-          `;
-        });
-
-        const room = await getRoomState(code, playerId);
-        const response = NextResponse.json({ room, playerId, playerName: hostName, role: 'host' }, { status: 201 });
-        attachSessionCookie(response, code, token);
-        return response;
-      } catch (error) {
-        if ((error as { code?: string })?.code === '23505') continue;
-        throw error;
-      }
+    const pin = typeof body.hostPin === 'string' ? body.hostPin : '';
+    const configuredPin = process.env.HOST_PASSCODE ?? '';
+    if (!configuredPin || pin.length < 4 || pin !== configuredPin) {
+      return NextResponse.json({ error: 'The host PIN is invalid or HOST_PASSCODE is not configured.' }, { status: 401 });
     }
+    const eventName = typeof body.eventName === 'string' ? body.eventName.trim().slice(0, 80) || 'Human Bingo' : 'Human Bingo';
+    const maxWinners = Number.isInteger(body.maxWinners) ? Math.min(25, Math.max(1, body.maxWinners)) : 3;
+    const db = getSupabaseAdmin();
+    let room: any = null;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const code = makeRoomCode();
+      const token = makeToken();
+      const { data, error } = await db.from('rooms').insert({
+        id: randomUUID(),
+        code,
+        event_name: eventName,
+        status: 'LOBBY',
+        passcode: makePasscodeHash(pin),
+        host_session_token_hash: hashToken(token),
+        max_winners: maxWinners
+      }).select('id,code,event_name,status,max_winners,created_at').single();
+      if (!error && data) { room = { ...data, hostToken: token }; break; }
+      if (error.code !== '23505') throw error;
+    }
+    if (!room) return NextResponse.json({ error: 'Could not allocate a unique room code. Please try again.' }, { status: 503 });
 
-    return NextResponse.json({ error: 'Could not generate a room code. Please try again.' }, { status: 503 });
+    const response = NextResponse.json({
+      room: { id: room.id, code: room.code, eventName: room.event_name, status: room.status, maxWinners: room.max_winners },
+      hostUrl: '/host/' + room.code,
+      displayUrl: '/display/' + room.code,
+      playerJoinUrl: '/?room=' + room.code
+    }, { status: 201 });
+    response.cookies.set(hostCookieName(room.code), room.hostToken, {
+      httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax',
+      path: '/api/rooms/' + room.code, maxAge: 60 * 60 * 12
+    });
+    return response;
   } catch (error) {
-    return apiError(error);
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'SUPABASE_ENV_MISSING') return NextResponse.json({ error: 'Supabase is not configured yet.' }, { status: 503 });
+    console.error('[GatherPlay create room]', error);
+    return NextResponse.json({ error: 'Could not create the room. Please try again.' }, { status: 500 });
   }
 }
