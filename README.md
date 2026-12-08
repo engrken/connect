@@ -22,7 +22,7 @@ Official Supabase Realtime limits (checked 8 December 2026; limits page updated 
 | Free | 200 | 100 | 2 million |
 | Pro | 500 | 500 | 5 million |
 
-Each connected browser tab counts as one Realtime connection. One room broadcast is fanned out to connected room subscribers; each delivered event counts as a message. The app broadcasts only a small refresh hint, and clients retrieve authorized state from the Next.js API. When Realtime is not connected, clients switch to HTTP polling every 3 seconds.
+Only the host control panel and Big Screen hold Realtime subscriptions for a room (normally two connections). Mobile player views poll their own authenticated state endpoint every 3 seconds; a player's own mark response returns its updated card immediately. This keeps room-wide broadcasts from fanning out to every phone. One room refresh broadcast is delivered to the host and display subscribers; every delivered event counts as a message. If either Realtime subscriber disconnects, that view also falls back to HTTP polling every 3 seconds. Player polling load is approximately expected_players / 3 requests per second, in addition to host/display reads; load-test this at the event's expected player count.
 
 The expected concurrent player count has not been supplied yet. Plan headroom for player devices plus the host and projector browsers. Do not schedule a Free-plan event at its full 200-connection ceiling; use Pro for an expected crowd near or above that limit. The supplied 60-request/second figure is not a current universal Supabase project Data API limit, so it is not treated as the controlling quota.
 
