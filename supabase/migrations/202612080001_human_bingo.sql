@@ -248,7 +248,6 @@ as $fn$
 declare
   v_player record;
   v_grid jsonb;
-  v_player_count integer;
 begin
   perform 1 from public.rooms where id = p_room_id for update;
   if not found then raise exception 'ROOM_NOT_FOUND' using errcode = 'P0002'; end if;
@@ -264,7 +263,7 @@ begin
       select jsonb_build_object('id', id, 'text', text) as prompt, random() as shuffle_order
       from public.prompts
       where room_id is null or room_id = p_room_id
-      order by random()
+      order by shuffle_order
       limit 24
     ) prompt_row;
     if coalesce(jsonb_array_length(v_grid), 0) < 24 then
