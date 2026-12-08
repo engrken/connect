@@ -15,7 +15,7 @@ export async function GET(request: NextRequest, context: Context) {
     const db = getSupabaseAdmin();
     const [{ data: card, error: cardError }, { data: winners, error: winnerError }] = await Promise.all([
       db.from('player_cards').select('grid,completed_squares').eq('player_id', session.player.id).single(),
-      db.from('winners').select('id,status,win_type').eq('room_id', session.room.id).eq('player_id', session.player.id).in('status', ['PENDING','APPROVED'])
+      db.from('winners').select('id,status,win_type').eq('room_id', session.room.id).eq('player_id', session.player.id).order('validated_at', { ascending: false }).limit(1)
     ]);
     if (cardError) throw cardError;
     if (winnerError) throw winnerError;
