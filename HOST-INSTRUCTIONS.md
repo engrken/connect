@@ -33,7 +33,7 @@
 
 ## Capacity and operational checks
 
-- One open browser tab uses one Supabase Realtime connection. Count the expected players plus the host laptop, projector screen, and any extra monitoring devices.
+- The Host Control Panel and Big Screen use Supabase Realtime (normally two concurrent connections per room). Player phones poll their own state every three seconds and update immediately after a mark submission. Host/display reconnect fallback also polls every three seconds.
 - Supabase Free currently allows 200 concurrent Realtime connections and 100 messages per second. Keep headroom for reconnects; choose Pro for an expected crowd approaching or exceeding the Free limit.
 - Before doors open, confirm /api/health reports ready: true, run a test join from a second phone, mark a square using a second player's code, approve one test win, and confirm the display updates.
 - Keep the host PIN and server-only Supabase service key private. Never paste them into a public event chat or display screen.
