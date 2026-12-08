@@ -10,11 +10,11 @@ This setting does not turn off GitHub Actions and does not change the currently 
 
 The GitHub Actions workflow `.github/workflows/ci.yml` runs on pull requests to `main`, pushes to `main`, and manual workflow dispatch. It installs dependencies and runs:
 
-1. `npm run test`
-2. `npm run typecheck`
+1. `npm run test --if-present`
+2. `npm run typecheck --if-present`
 3. `npm run build`
 
-The build also runs the repository's `prebuild` test hook. A release must use the exact commit SHA that passed CI.
+The optional checks run whenever the relevant script is defined. The Human Bingo feature branch defines both test and typecheck scripts. The build also runs the repository's `prebuild` test hook. A release must use the exact commit SHA that passed CI.
 
 ## Preview release
 
