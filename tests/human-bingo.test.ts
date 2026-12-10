@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getWinType, validateSquareMark } from '../lib/bingo';
 import { loadPlayerSession, savePlayerSession } from '../lib/session-storage';
+import { getRateLimitClientKey } from '../lib/rate-limit';
 
 test('Bingo detects a completed row', () => {
   assert.equal(getWinType([0, 1, 2, 3, 4]), 'row');
@@ -57,11 +58,31 @@ test('player session is restored from persistent localStorage after a fresh page
   };
   const saved = { playerId: 'player-123', token: 'token-uuid', name: 'Taylor', codeDigit: '4821' };
   savePlayerSession(storage, 'ABC234', saved);
-  // Simulate a new page instance reading the same browser localStorage.
   assert.deepEqual(loadPlayerSession(storage, 'ABC234'), saved);
 });
 
 test('invalid or missing saved session is rejected safely', () => {
   const storage = { getItem() { return '{not-json'; } };
   assert.equal(loadPlayerSession(storage, 'ABC234'), null);
+});
+
+test('rate-limit keys are stable hashes and do not expose the source IP', () => {
+  const request = new Request('https://gatherplay.test/api/rooms', {
+    headers: { 'x-real-ip': '203.0.113.10' }
+  });
+  const first = getRateLimitClientKey(request);
+  const second = getRateLimitClientKey(request);
+  assert.equal(first, second);
+  assert.match(first, /^[a-f0-9]{64}$/);
+  assert.equal(first.includes('203.0.113.10'), false);
+});
+
+test('rate-limit keys ignore spoofable forwarded-for when trusted real-ip exists', () => {
+  const a = new Request('https://gatherplay.test/api/rooms', {
+    headers: { 'x-real-ip': '203.0.113.10', 'x-forwarded-for': '198.51.100.9' }
+  });
+  const b = new Request('https://gatherplay.test/api/rooms', {
+    headers: { 'x-real-ip': '203.0.113.10', 'x-forwarded-for': '192.0.2.99' }
+  });
+  assert.equal(getRateLimitClientKey(a), getRateLimitClientKey(b));
 });

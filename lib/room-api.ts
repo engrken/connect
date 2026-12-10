@@ -32,12 +32,21 @@ export async function broadcastRoomUpdate(roomCode: string) {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SECRET_KEY;
   if (!url || !key) return;
   try {
-    await fetch(url + '/realtime/v1/api/broadcast/room-' + roomCode + '/events/room-updated', {
+    const response = await fetch(url + '/realtime/v1/api/broadcast', {
       method: 'POST',
       headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'refresh' }),
+      body: JSON.stringify({
+        messages: [{
+          topic: 'room-' + roomCode,
+          event: 'room-updated',
+          payload: { type: 'refresh' }
+        }]
+      }),
       cache: 'no-store'
     });
+    if (!response.ok) {
+      console.error('[GatherPlay broadcast] Realtime returned HTTP', response.status);
+    }
   } catch (error) {
     console.error('[GatherPlay broadcast]', error);
   }
