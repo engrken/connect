@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GatherPlay Human Bingo — Printable Card</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#eef0e8;color:#20221f;font-family:Arial,sans-serif}
+  .sheet{width:min(100%,900px);margin:24px auto;background:#fff;padding:34px}
+  header{display:flex;justify-content:space-between;align-items:start;gap:20px;border-bottom:2px solid #20221f;padding-bottom:16px}
+  .brand{font-weight:900;letter-spacing:.12em;font-size:12px;color:#647d47}
+  h1{font-size:28px;margin:8px 0 4px;letter-spacing:-.04em}
+  .sub{font-size:11px;color:#6f776a}
+  .details{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:20px 0 16px;font-size:11px}
+  .line{border-bottom:1px solid #858c7f;min-height:22px;padding:4px}
+  .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  .cell{min-height:112px;border:1px solid #adb5a5;padding:10px;display:flex;flex-direction:column;justify-content:space-between;font-size:12px;line-height:1.35}
+  .cell small{font-size:8px;letter-spacing:.08em;color:#818a78;font-weight:bold}
+  .free{background:#e8f0d7;align-items:center;justify-content:center;text-align:center;color:#536d3e}
+  .free b{font-size:26px}.free strong{font-size:14px;letter-spacing:.14em}
+  .instructions{font-size:10px;color:#656e5e;line-height:1.6;margin-top:17px}
+  footer{display:flex;justify-content:space-between;border-top:1px solid #d7ddd0;margin-top:16px;padding-top:10px;font-size:8px;font-weight:bold;letter-spacing:.12em;color:#8a9382}
+  @media print{
+    @page{size:A4 landscape;margin:10mm}
+    body{background:#fff}
+    .sheet{width:auto;margin:0;padding:0}
+    .cell{min-height:94px;break-inside:avoid}
+    .no-print{display:none!important}
+  }
+  @media(max-width:650px){
+    .sheet{margin:0;padding:16px}
+    .cell{min-height:76px;padding:6px;font-size:9px}
+    .cell small{font-size:6px}
+    h1{font-size:22px}
+  }
+</style>
+</head>
+<body>
+<main class="sheet">
+  <header>
+    <div>
+      <div class="brand">✳ GATHERPLAY · HUMAN BINGO</div>
+      <h1>Find your people.</h1>
+      <div class="sub">Talk to someone who matches a square. Write their name or four-digit player code.</div>
+    </div>
+    <div class="sub">5 IN A ROW · COLUMN · OR DIAGONAL = BINGO</div>
+  </header>
+  <section class="details">
+    <div>EVENT: <div class="line"></div></div>
+    <div>PLAYER NAME: <div class="line"></div></div>
+  </section>
+  <section class="grid">
+    <div class="cell"><span>Has visited Boracay</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Speaks three or more languages</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Plays a musical instrument</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Has a pet at home</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Enjoys singing karaoke</span><small>NAME / CODE: ______________</small></div>
+
+    <div class="cell"><span>Can cook a favorite dish from scratch</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Has joined a fun run</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Can recommend a good book</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Has planted a tree</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Has travelled to another country</span><small>NAME / CODE: ______________</small></div>
+
+    <div class="cell"><span>Can solve a Rubik’s Cube</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Prefers mountains to the beach</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell free"><b>✳</b><strong>FREE</strong><small>SPACE</small></div>
+    <div class="cell"><span>Enjoys board games</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Can whistle a tune</span><small>NAME / CODE: ______________</small></div>
+
+    <div class="cell"><span>Has won a raffle or contest</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Knows a dance move</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Has helped organize an event</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Can draw a cartoon</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Enjoys spicy food</span><small>NAME / CODE: ______________</small></div>
+
+    <div class="cell"><span>Has been on a boat this year</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Can play chess</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Has a hidden talent</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Is an early riser</span><small>NAME / CODE: ______________</small></div>
+    <div class="cell"><span>Has a memorable travel story</span><small>NAME / CODE: ______________</small></div>
+  </section>
+  <p class="instructions">Paper play: talk to the person first, then write their name or code in the square. Use one person only once on your card. The center FREE space is already complete. When you have five in a row, column, or diagonal, show your card to the host for manual checking.</p>
+  <footer><span>GATHERPLAY · GOOD GAMES. GREAT COMPANY.</span><span>OFFLINE FALLBACK CARD</span></footer>
+  <button class="no-print" onclick="window.print()" style="margin-top:18px;padding:10px 16px;background:#20221f;color:white;border:0">Print this card</button>
+</main>
+</body>
+</html>
