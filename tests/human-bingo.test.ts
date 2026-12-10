@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { getWinType, validateSquareMark } from '../lib/bingo';
 import { loadPlayerSession, savePlayerSession } from '../lib/session-storage';
 import { getRateLimitClientKey } from '../lib/rate-limit';
+import { getPlayerPollIntervalMs } from '../lib/player-polling';
 
 test('Bingo detects a completed row', () => {
   assert.equal(getWinType([0, 1, 2, 3, 4]), 'row');
@@ -85,4 +86,14 @@ test('rate-limit keys ignore spoofable forwarded-for when trusted real-ip exists
     headers: { 'x-real-ip': '203.0.113.10', 'x-forwarded-for': '192.0.2.99' }
   });
   assert.equal(getRateLimitClientKey(a), getRateLimitClientKey(b));
+});
+
+test('active player cards use responsive but reduced polling', () => {
+  assert.equal(getPlayerPollIntervalMs('ACTIVE'), 5000);
+});
+
+test('lobby, paused, and ended rooms use progressively slower polling', () => {
+  assert.equal(getPlayerPollIntervalMs('LOBBY'), 10000);
+  assert.equal(getPlayerPollIntervalMs('PAUSED'), 15000);
+  assert.equal(getPlayerPollIntervalMs('ENDED'), 30000);
 });

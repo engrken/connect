@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { getPlayerPollIntervalMs } from '@/lib/player-polling';
 import { useRouter } from 'next/navigation';
 import { QRCodeSVG } from 'qrcode.react';
 import { RealtimeRoom } from '@/components/realtime-room';
@@ -207,26 +208,35 @@ export function PlayerView({ roomCode }: { roomCode: string }) {
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState('');
   const [fallbackPrompt,setFallbackPrompt] = useState(false);
+  const refreshInFlight = useRef<Promise<void> | null>(null);
 
   const refresh = useCallback(async () => {
     if (!session) return;
-    try {
-      const response = await fetch('/api/rooms/' + roomCode + '/player', {
-        headers: { Authorization: 'Bearer ' + session.token }, cache: 'no-store'
-      });
-      const data = await readJson(response);
-      if (!response.ok) {
-        setError(data.error ?? 'Your player session is no longer valid.');
-        if (response.status === 401) window.localStorage.removeItem('gatherplay-player-' + roomCode.toLowerCase());
-        return;
+    if (refreshInFlight.current) return refreshInFlight.current;
+
+    const pending = (async () => {
+      try {
+        const response = await fetch('/api/rooms/' + roomCode + '/player', {
+          headers: { Authorization: 'Bearer ' + session.token }, cache: 'no-store'
+        });
+        const data = await readJson(response);
+        if (!response.ok) {
+          setError(data.error ?? 'Your player session is no longer valid.');
+          if (response.status === 401) window.localStorage.removeItem('gatherplay-player-' + roomCode.toLowerCase());
+          return;
+        }
+        setState(data as PlayerState);
+        setError('');
+      } catch {
+        setError('Connection interrupted. Your card is saved; trying to reconnect.');
+      } finally {
+        setLoading(false);
+        refreshInFlight.current = null;
       }
-      setState(data as PlayerState);
-      setError('');
-    } catch {
-      setError('Connection interrupted. Your card is saved; trying to reconnect.');
-    } finally {
-      setLoading(false);
-    }
+    })();
+
+    refreshInFlight.current = pending;
+    await pending;
   }, [roomCode, session]);
 
   useEffect(() => {
@@ -237,12 +247,26 @@ export function PlayerView({ roomCode }: { roomCode: string }) {
 
   useEffect(() => {
     if (!session) return;
-    void refresh();
-    // Mobile cards poll their own state; only the host and big screen hold
-    // Realtime subscriptions so room-wide broadcasts do not fan out to every phone.
-    const timer = window.setInterval(() => void refresh(), 3000);
-    return () => window.clearInterval(timer);
-  }, [session, refresh]);
+    const pollInterval = getPlayerPollIntervalMs(state?.room.status ?? null);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+
+    // Do not spend database requests while a player's browser tab is backgrounded.
+    // Refresh immediately when the player returns or network connectivity resumes.
+    refreshWhenVisible();
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    window.addEventListener('online', refreshWhenVisible);
+    const timer = pollInterval > 0
+      ? window.setInterval(refreshWhenVisible, pollInterval)
+      : null;
+
+    return () => {
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      window.removeEventListener('online', refreshWhenVisible);
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [session, refresh, state?.room.status]);
 
   async function submitMark(event: FormEvent) {
     event.preventDefault();
