@@ -41,5 +41,8 @@ jobs:
       - name: Type-check when the package defines the script
         run: npm run typecheck --if-present
 
+      - name: Check load-test harness syntax
+        run: node --check scripts/load-test.mjs
+
       - name: Build production bundle
         run: npm run build
